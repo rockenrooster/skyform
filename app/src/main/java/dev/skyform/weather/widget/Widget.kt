@@ -29,10 +29,8 @@ import dev.skyform.weather.RefreshJob
 import dev.skyform.weather.Units
 import dev.skyform.weather.Wmo
 import dev.skyform.weather.app
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Date
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -41,7 +39,7 @@ import kotlin.math.roundToInt
  * hours (humidity area, temperature line, every 3 hours: humidity, sky, time) and the week (rain chance bars,
  * temperature range bars, sky, day). [NowWidget]: the weather now. [WeekWidget]: the week's picture. They are redrawn
  * after every refresh; the app's background job ([RefreshJob]) refreshes about every 30 minutes, and the refresh
- * button asks at once. They never wake the phone themselves (updatePeriodMillis 0).
+ * button asks it at once ([RefreshJob.now]). They never wake the phone themselves (updatePeriodMillis 0).
  */
 open class WeatherWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = refresh(c, force = false)
@@ -56,22 +54,15 @@ open class WeatherWidget : AppWidgetProvider() {
         if (intent.action == ACTION_REFRESH) refresh(c, force = true) else super.onReceive(c, intent)
     }
 
+    /** Redraws at once (the hour columns move on even before new data comes; a tap shows "Updating…"), then the job fetches. */
     private fun refresh(c: Context, force: Boolean) {
         val pending = goAsync()
-        val done = AtomicBoolean(false)
-        fun finish() { if (done.compareAndSet(false, true)) pending.finish() }
-        val app = c.app
-        app.scope.launch { delay(9_000); finish() }   // a broadcast has about 10 s; a slow network finishes later, unseen
-        app.scope.launch {
+        c.app.scope.launch {
             try {
-                Widget.updateAll(c)   // at once: the hour columns move on even before new data comes
-                val repo = app.repo
-                val first = repo.places.value.firstOrNull() ?: return@launch
-                if (first.gps) repo.locate(quick = true)
-                else repo.refresh(first, if (force) 0 else 20 * 60_000L)
-            } catch (_: Exception) {
+                runCatching { Widget.updateAll(c, updating = force) }
+                RefreshJob.now(c, force)   // after the redraw, so that its own redraw comes last
             } finally {
-                finish()
+                pending.finish()
             }
         }
     }
@@ -94,8 +85,8 @@ object Widget {
         return kinds.any { m.getAppWidgetIds(ComponentName(c, it)).isNotEmpty() }
     }
 
-    /** Redraws every placed widget from what the app already has (no network). */
-    fun updateAll(c: Context) {
+    /** Redraws every placed widget from what the app already has (no network); [updating]: a fetch is on its way. */
+    fun updateAll(c: Context, updating: Boolean = false) {
         val m = AppWidgetManager.getInstance(c) ?: return
         val all = kinds.associateWith { m.getAppWidgetIds(ComponentName(c, it)) }
         if (all.values.all { it.isEmpty() }) return
@@ -112,6 +103,7 @@ object Widget {
                 else -> big(c, opts, place, fc, u)
             }
             v.setInt(R.id.bg, "setImageAlpha", alpha)
+            if (updating && place != null) v.setTextViewText(R.id.updated, "Updating…")   // as the app's top bar
             clicks(c, v, kind)
             m.updateAppWidget(id, v)
         }

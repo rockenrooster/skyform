@@ -240,11 +240,12 @@ class Repo(private val app: Context) {
     }
 
     /**
-     * Finds the phone, names the spot (street and town) and refreshes its forecast. [quick]: only the location
-     * Android already knows (the widget, in the background, cannot ask for a new one).
+     * Finds the phone, names the spot (street and town) and refreshes its forecast unless it is younger than
+     * [maxAgeMs] (a new spot always fetches). [quick]: only the location Android already knows (the widget, in the
+     * background, cannot ask for a new one).
      */
-    suspend fun locate(quick: Boolean = false): Place? = withContext(Dispatchers.IO) {
-        val loc = Locator.find(app, quick) ?: return@withContext places.value.firstOrNull { it.gps }?.also { refresh(it) }
+    suspend fun locate(quick: Boolean = false, maxAgeMs: Long = 15 * 60_000L): Place? = withContext(Dispatchers.IO) {
+        val loc = Locator.find(app, quick) ?: return@withContext places.value.firstOrNull { it.gps }?.also { refresh(it, maxAgeMs) }
         val old = places.value.firstOrNull { it.gps }
         val moved = old == null || FloatArray(1).also { Location.distanceBetween(old.lat, old.lon, loc.latitude, loc.longitude, it) }[0] > 500f
         val p = if (!moved && old.name != MY_LOCATION) old else {
@@ -252,7 +253,7 @@ class Repo(private val app: Context) {
             Place(Place.GPS, name, detail, loc.latitude, loc.longitude)
         }
         if (old == null) addPlace(p) else if (p != old) savePlaces(places.value.map { if (it.gps) p else it })
-        refresh(p, if (moved) 0 else 15 * 60_000L)
+        refresh(p, if (moved) 0 else maxAgeMs)
         p
     }
 

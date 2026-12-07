@@ -45,7 +45,8 @@ In-app updater: ported from Trueform (`..\Trueform\docs\in-app-updater.md`); rel
     past two hours only when played, lets go of them off screen, and keeps pictures in a 10 MB cache, one bitmap per
     frame (radar at 1 px per dp, the map in RGB_565).
   - One background job (`RefreshJob`, ~30 min, network required, batched by Android) exists only while a widget is
-    placed or a notification is on; widgets never wake the phone (`updatePeriodMillis` 0).
+    placed or a notification is on; widgets never wake the phone (`updatePeriodMillis` 0). A widget's refresh button
+    (and its update) runs the job once at once (`RefreshJob.now`, expedited): a receiver is ended within seconds.
   - Forecast and update requests bypass the HTTP cache (`useCaches = false` in `UrlHttp`); tiles use it.
 - **Push only when the owner asks.** A push to `main` publishes a release that installed copies offer as an update.
 - Never read, print, copy or commit anything under `keys/`. The repository is public: no device serials, no owner
